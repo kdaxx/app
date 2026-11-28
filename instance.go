@@ -88,7 +88,7 @@ func (a *App) applyInitializers() error {
 	}
 
 	// =========================
-	// 1. create Init nodes
+	// 1. create InitNode nodes
 	// =========================
 
 	nodes := make([]*InitNode, 0, len(beanDefinitions))
@@ -102,22 +102,22 @@ func (a *App) applyInitializers() error {
 			continue
 		}
 
-		initAdapter := newSeqAdapter()
+		adapter := newSeqAdapter()
 
 		pre, ok := bean.(PreInitializer)
 		if ok {
-			initAdapter.preInitializer = pre
+			adapter.preInitializer = pre
 		}
 
 		post, ok := bean.(PostInitializer)
 		if ok {
-			initAdapter.postInitializer = post
+			adapter.postInitializer = post
 		}
 
 		nodes = append(nodes, &InitNode{
-			Bean: beanDefinition,
-			Init: initAdapter,
-			Name: beanDefinition.Type().String(),
+			Bean:         beanDefinition,
+			SeqAttendant: adapter,
+			Name:         beanDefinition.Type().String(),
 		})
 	}
 
@@ -133,7 +133,7 @@ func (a *App) applyInitializers() error {
 	// 3. DFS ordering
 	// =========================
 
-	order, err := topoSort(nodes)
+	order, err := topoSortV2(nodes)
 
 	if err != nil {
 		return err

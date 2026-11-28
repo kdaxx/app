@@ -21,16 +21,20 @@ type TypeIdentifier interface {
 }
 
 type InitNode struct {
+	// The type of this node; if nil, it is a Bean type.
 	TypeIdentifier TypeIdentifier
-	Bean           *container.BeanDefinition
-	Init           any
-	Name           string
+	// Node Beans
+	Bean *container.BeanDefinition
+	// Provide multiple nodes preceding/following this node.
+	SeqAttendant any
+	// Node Name
+	Name string
 
-	Nexts []*InitNode
+	Dependencies []*InitNode
 }
 
 const (
-	unvisited = iota
+	unvisited uint8 = iota
 	visiting
 	visited
 )
@@ -40,7 +44,7 @@ func DFSSort(nodes []*InitNode) ([]*InitNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	return topoSort(nodes)
+	return topoSortV2(nodes)
 }
 
 func buildInitializerGraph(nodes []*InitNode) error {
@@ -57,6 +61,7 @@ func buildInitializerGraph(nodes []*InitNode) error {
 				}
 				continue
 			}
+
 			beanType := node.Bean.Type()
 
 			// type implements
@@ -78,9 +83,10 @@ func buildInitializerGraph(nodes []*InitNode) error {
 
 	// building dependencies route
 	for _, node := range nodes {
-		eager, ok := node.Init.(Before)
+		eager, ok := node.SeqAttendant.(Before)
 		if ok {
-			// A Before B
+			// node Before SeqAttendant
+			// SeqAttendant -> node
 			for _, targetType := range eager.Before() {
 				targets := findNodes(targetType)
 				if len(targets) == 0 {
@@ -91,18 +97,18 @@ func buildInitializerGraph(nodes []*InitNode) error {
 					)
 				}
 				for _, target := range targets {
-					node.Nexts = append(
-						node.Nexts,
-						target,
+					target.Dependencies = append(
+						target.Dependencies,
+						node,
 					)
 				}
 			}
 		}
 
-		lazy, ok := node.Init.(After)
+		lazy, ok := node.SeqAttendant.(After)
 		if ok {
-			// A After B
-			// B -> A
+			// node After SeqAttendant
+			// node -> SeqAttendant
 			for _, targetType := range lazy.After() {
 				targets := findNodes(targetType)
 				if len(targets) == 0 {
@@ -113,10 +119,9 @@ func buildInitializerGraph(nodes []*InitNode) error {
 					)
 				}
 				for _, target := range targets {
-
-					target.Nexts = append(
-						target.Nexts,
-						node,
+					node.Dependencies = append(
+						node.Dependencies,
+						target,
 					)
 				}
 			}
@@ -126,9 +131,85 @@ func buildInitializerGraph(nodes []*InitNode) error {
 	return nil
 }
 
+func topoSortV2(nodes []*InitNode) ([]*InitNode, error) {
+	if len(nodes) == 0 {
+		return nil, nil
+	}
+
+	// stack frame
+	type frame struct {
+		node      *InitNode
+		nextIndex int
+	}
+	stack := make([]frame, 0, 16)
+	state := make(map[*InitNode]uint8)
+	order := make([]*InitNode, 0, len(nodes))
+
+	for _, node := range nodes {
+		if state[node] != unvisited {
+			continue
+		}
+
+		state[node] = visiting
+		stack = append(stack, frame{node: node})
+
+		for len(stack) > 0 {
+			top := &stack[len(stack)-1]
+
+			// 所有后继节点均已处理完成 -> stack回调
+			if top.nextIndex == len(top.node.Dependencies) {
+				state[top.node] = visited
+				order = append(order, top.node)
+				stack = stack[:len(stack)-1]
+				continue
+			}
+
+			// 否则处理且每次只处理一个后继节点
+			next := top.node.Dependencies[top.nextIndex]
+			top.nextIndex++
+
+			switch state[next] {
+			case unvisited:
+				state[next] = visiting
+				stack = append(stack, frame{
+					node: next,
+				})
+
+			case visiting:
+				// 仅在出现循环时查找循环起点
+				start := len(stack) - 1
+
+				for stack[start].node != next {
+					start--
+				}
+
+				var sb strings.Builder
+				sb.WriteString(
+					"initializer dependency cycle detected:\n",
+				)
+
+				for i := start; i < len(stack); i++ {
+					sb.WriteString(stack[i].node.Name)
+					sb.WriteString(" -> ")
+				}
+
+				sb.WriteString(next.Name)
+
+				return nil, errors.New(sb.String())
+
+			case visited:
+				continue
+			}
+		}
+	}
+
+	return order, nil
+}
+
+// deprecated
 func topoSort(nodes []*InitNode) ([]*InitNode, error) {
 
-	state := make(map[*InitNode]int)
+	state := make(map[*InitNode]uint8)
 	stack := make([]*InitNode, 0)
 	stackIndex := make(map[*InitNode]int)
 	order := make([]*InitNode, 0, len(nodes))
@@ -142,7 +223,7 @@ func topoSort(nodes []*InitNode) ([]*InitNode, error) {
 
 		stack = append(stack, node)
 
-		for _, next := range node.Nexts {
+		for _, next := range node.Dependencies {
 
 			switch state[next] {
 
