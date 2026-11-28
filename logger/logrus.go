@@ -71,6 +71,7 @@ func NewStandardLogger(config *Config, callerSkip int) Logger {
 			Compress:   config.Compress,
 		}
 		l.SetOutput(rotate)
+		l.SetOutput(os.Stdout)
 		s.rotate = rotate
 	} else {
 		l.SetOutput(os.Stdout)
