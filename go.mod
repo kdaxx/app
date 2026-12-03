@@ -4,7 +4,7 @@ go 1.25.0
 
 require (
 	github.com/kdaxx/common v0.0.0-20260418060322-390c6fbea4fa
-	github.com/kdaxx/container/v3 v3.0.0
+	github.com/kdaxx/container/v3 v3.0.1
 	github.com/sirupsen/logrus v1.9.4
 	github.com/spf13/viper v1.21.0
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
